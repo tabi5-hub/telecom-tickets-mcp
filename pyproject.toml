@@ -16,6 +16,7 @@ dev = [
 
 [project.scripts]
 tt-seed = "telecom_tickets.seed:main"
+telecom-tickets-mcp = "telecom_tickets.server:main"
 
 [build-system]
 requires = ["uv_build>=0.13,<0.14"]

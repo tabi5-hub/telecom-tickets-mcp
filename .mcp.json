@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "telecom-tickets": {
+      "command": "uv",
+      "args": ["run", "telecom-tickets-mcp"]
+    }
+  }
+}
