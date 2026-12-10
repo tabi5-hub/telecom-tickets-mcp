@@ -2,9 +2,27 @@
 name = "telecom-tickets-mcp"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "google-adk[mcp]>=2.16",
+    "mcp>=2.3",
+    "sqlglot>=30.40.0",
+]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "pyyaml>=6.0.4",
 ]
+
+[project.scripts]
+tt-seed = "telecom_tickets.seed:main"
+
+[build-system]
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "telecom_tickets"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
