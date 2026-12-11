@@ -168,7 +168,10 @@ def test_toolset_starts_the_real_server_from_a_foreign_cwd(agent_module, db_file
     monkeypatch.chdir(tmp_path)  # the command must not depend on the cwd
 
     async def go():
-        toolset = agent_module.build_toolset(env={"TT_DB_PATH": str(db_file)})
+        toolset = agent_module.build_toolset(env={"TT_DB_PATH": str(db_file),
+                                                     # tracing off even if .env has keys
+                                                     "LANGFUSE_PUBLIC_KEY": "",
+                                                     "LANGFUSE_SECRET_KEY": ""})
         try:
             tools = await toolset.get_tools()
             names = sorted(t.name for t in tools)

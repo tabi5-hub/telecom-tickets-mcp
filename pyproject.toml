@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "google-adk[mcp]>=2.16",
     "google-genai>=3.9.0",
+    "langfuse>=5.3",
     "mcp>=2.3",
     "python-dotenv>=1.2.4",
     "sqlglot>=30.40.0",

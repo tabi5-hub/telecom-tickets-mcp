@@ -20,7 +20,8 @@ def db_file(tmp_path_factory):
 def _use_temp_db(db_file, monkeypatch):
     monkeypatch.setenv("TT_DB_PATH", str(db_file))
     for name in ("TT_MAX_ROWS", "TT_QUERY_TIMEOUT_S", "TT_MODEL", "TT_FALLBACK_MODEL", "TT_MAX_RPM",
-                 "GOOGLE_API_KEY", "GEMINI_API_KEY"):
+                 "GOOGLE_API_KEY", "GEMINI_API_KEY", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY",
+                 "LANGFUSE_BASE_URL", "LANGFUSE_TRACING_ENVIRONMENT"):
         monkeypatch.delenv(name, raising=False)
 
 

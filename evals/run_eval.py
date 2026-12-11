@@ -7,6 +7,9 @@ Needs TT_MODEL and GOOGLE_API_KEY (read from .env; values are never printed). Mo
 are spaced by a token bucket at TT_MAX_RPM requests per minute (default 12, under the
 free tier's 15). Results go to evals/results/<UTC time>-<model>.json, and one summary line
 is appended to evals/results/HISTORY.md.
+
+With Langfuse keys set, each question is one tool.ask_tickets span in the Langfuse
+environment "eval", so eval traces do not mix with Claude Code and adk web traces.
 """
 
 import argparse
@@ -25,7 +28,7 @@ from typing import Any, Callable
 import yaml
 from dotenv import load_dotenv
 
-from telecom_tickets import text_to_sql
+from telecom_tickets import text_to_sql, tracing
 from telecom_tickets.paths import ENV_FILE
 from telecom_tickets.query import run_query
 
@@ -99,11 +102,15 @@ def _error_text(error: BaseException) -> str:
 
 
 def _ask(question: str, model_client, db: Path | None) -> dict[str, Any]:
-    try:
-        return text_to_sql.answer(question, model_client, db=db, max_rows=EVAL_MAX_ROWS).to_dict()
-    except Exception as error:  # noqa: BLE001 - one broken question must not stop the run
-        logger.error("Question failed: %s", type(error).__name__)
-        return {"status": "error", "message": _error_text(error), "rows": [], "row_count": 0}
+    with tracing.tool_span("ask_tickets") as span:
+        try:
+            ans = text_to_sql.answer(question, model_client, db=db, max_rows=EVAL_MAX_ROWS).to_dict()
+        except Exception as error:  # noqa: BLE001 - one broken question must not stop the run
+            logger.error("Question failed: %s", type(error).__name__)
+            ans = {"status": "error", "reason": "error", "message": _error_text(error),
+                   "rows": [], "row_count": 0}
+        tracing.record_answer(span, ans)
+    return ans
 
 
 def _record(item: dict, kind: str, ans: dict) -> dict[str, Any]:
@@ -220,10 +227,12 @@ def main(argv: list[str] | None = None) -> int:
     rpm = rpm_setting()
     only = {x.strip() for x in args.only.split(",")} if args.only else None
 
+    tracing.init_tracing("eval")
     questions = load_questions()
     print(f"Model {model} (fallback {fallback}), {rpm:g} requests/min", file=sys.stderr)
     client = RateLimitedModel(text_to_sql.GeminiSqlModel(), TokenBucket(rpm))
     report = evaluate(questions, client, only=only, progress=lambda line: print(line, file=sys.stderr))
+    tracing.shutdown()  # flush the eval's spans
     path = write_results(report, model=model, fallback=fallback)
     s = report["summary"]
     print(f"gold {s['gold']['passed']}/{s['gold']['total']}, "

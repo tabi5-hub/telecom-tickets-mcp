@@ -18,9 +18,14 @@ def anyio_backend():
     return "asyncio"
 
 
+# The server reads the project's .env without overriding variables that are already set.
+# Empty Langfuse keys keep tracing off in these tests even if .env holds real keys.
+NO_TRACING = {"LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
+
+
 def params(tmp_path, **env):
     return StdioServerParameters(command=sys.executable, args=["-m", "telecom_tickets.server"],
-                                 cwd=tmp_path, env=env)
+                                 cwd=tmp_path, env={**NO_TRACING, **env})
 
 
 async def test_stdio_round_trip_from_foreign_cwd(tmp_path, db_file):
@@ -45,3 +50,17 @@ async def test_stdio_uses_package_default_db_without_env(tmp_path):
     async with Client(params(tmp_path)) as client:
         result = await client.call_tool("run_sql", {"sql": "SELECT count(*) FROM customers"})
         assert not result.is_error and result.structured_content["rows"] == [[5]]
+
+
+async def test_stdio_with_tracing_on_keeps_stdout_clean(tmp_path, db_file):
+    """Fake keys and an unreachable Langfuse host: tracing starts, spans are made and the flush
+    fails quietly on stderr. The JSON-RPC stream on stdout must stay intact."""
+    env = dict(TT_DB_PATH=str(db_file), LANGFUSE_PUBLIC_KEY="pk-lf-test", LANGFUSE_SECRET_KEY="sk-lf-test",
+               LANGFUSE_BASE_URL="http://127.0.0.1:9", LANGFUSE_FLUSH_AT="1", LANGFUSE_TIMEOUT="1")
+    async with Client(params(tmp_path, **env)) as client:
+        await client.call_tool("get_schema", {})
+        ok = await client.call_tool("run_sql", {"sql": "SELECT count(*) FROM tickets"})
+        assert not ok.is_error and ok.structured_content["rows"] == [[400]]
+        blocked = await client.call_tool("run_sql", {"sql": "SELECT * FROM customer_contacts"})
+        assert blocked.is_error and "Blocked (table_not_allowed)" in blocked.content[0].text
+    assert list(tmp_path.iterdir()) == []
