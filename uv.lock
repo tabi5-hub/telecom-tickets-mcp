@@ -1716,7 +1716,9 @@ version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "google-adk", extra = ["mcp"] },
+    { name = "google-genai" },
     { name = "mcp" },
+    { name = "python-dotenv" },
     { name = "sqlglot" },
 ]
 
@@ -1729,7 +1731,9 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "google-adk", extras = ["mcp"], specifier = ">=2.16" },
+    { name = "google-genai", specifier = ">=3.9.0" },
     { name = "mcp", specifier = ">=2.3" },
+    { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "sqlglot", specifier = ">=30.40.0" },
 ]
 

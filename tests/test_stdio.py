@@ -26,7 +26,7 @@ def params(tmp_path, **env):
 async def test_stdio_round_trip_from_foreign_cwd(tmp_path, db_file):
     async with Client(params(tmp_path, TT_DB_PATH=str(db_file))) as client:
         tools = await client.list_tools()
-        assert {t.name for t in tools.tools} == {"get_schema", "run_sql"}
+        assert {t.name for t in tools.tools} == {"get_schema", "run_sql", "ask_tickets"}
 
         ok = await client.call_tool("run_sql", {"sql": "SELECT count(*) AS n FROM tickets"})
         assert not ok.is_error and ok.structured_content["rows"] == [[400]]

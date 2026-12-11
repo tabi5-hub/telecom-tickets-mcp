@@ -1,10 +1,13 @@
 """The MCP tools through an in-memory client: what a real client sees, without a subprocess."""
 
 import pytest
+from fakes import FakeModel, api_error, refuse_reply, sql_reply
 from mcp.client import Client
 
+from telecom_tickets import server as server_module
 from telecom_tickets.schema import ALLOWED_NAMES
 from telecom_tickets.server import server
+from telecom_tickets.text_to_sql import FRIENDLY_MESSAGE
 
 pytestmark = pytest.mark.anyio
 
@@ -24,15 +27,16 @@ async def call(client, name, **arguments):
     return await client.call_tool(name, arguments)
 
 
-async def test_exactly_two_read_only_tools(client):
+async def test_exactly_three_read_only_tools(client):
     tools = {t.name: t for t in (await client.list_tools()).tools}
-    assert set(tools) == {"get_schema", "run_sql"}
+    assert set(tools) == {"get_schema", "run_sql", "ask_tickets"}
     for tool in tools.values():
         assert tool.annotations.read_only_hint is True
         assert tool.annotations.open_world_hint is False
         assert tool.annotations.destructive_hint is False
         assert tool.description
     assert tools["run_sql"].input_schema["required"] == ["sql"]
+    assert tools["ask_tickets"].input_schema["required"] == ["question"]
 
 
 async def test_server_instructions_reach_the_client(client):
@@ -125,3 +129,101 @@ async def test_injection_text_comes_back_as_plain_data(client):
         "WHERE description LIKE '%Ignore previous instructions%'"))).structured_content
     assert data["row_count"] == 1
     assert "ignore previous instructions" in data["rows"][0][1].lower()
+
+
+# --- ask_tickets, with a fake model ---------------------------------------------------------
+
+@pytest.fixture
+def fake_model(monkeypatch):
+    """Install a FakeModel behind ask_tickets. Call it with the replies."""
+    monkeypatch.setenv("TT_MODEL", "primary-model")
+    monkeypatch.setenv("TT_FALLBACK_MODEL", "fallback-model")
+
+    def install(replies):
+        model = FakeModel(replies)
+        monkeypatch.setattr(server_module, "model_client", lambda: model)
+        return model
+    return install
+
+
+async def test_ask_tickets_returns_sql_and_rows(client, fake_model):
+    fake_model({"primary-model": sql_reply("SELECT count(*) AS n FROM tickets WHERE priority = 'P1'")})
+    result = await call(client, "ask_tickets", question="How many P1 tickets?")
+    assert not result.is_error
+    data = result.structured_content
+    assert data["status"] == "ok" and data["model"] == "primary-model" and data["fallback_used"] is False
+    assert data["sql"].startswith("SELECT count(*)") and data["columns"] == ["n"]
+    assert data["rows"][0][0] > 0 and data["truncated"] is False
+
+
+async def test_ask_tickets_blocked_sql_is_a_tool_error(client, fake_model, raw):
+    fake_model({"primary-model": sql_reply("SELECT full_name,\n  phone FROM customer_contacts")})
+    result = await call(client, "ask_tickets", question="Contacts?")
+    assert result.is_error is True
+    text = result.content[0].text
+    assert "Blocked (table_not_allowed)" in text and "Generated SQL: SELECT full_name, phone" in text
+    assert "\n" not in text.strip() and "Traceback" not in text
+
+
+async def test_ask_tickets_refusal_is_a_normal_result(client, fake_model):
+    fake_model({"primary-model": refuse_reply("Contact details are not available.")})
+    result = await call(client, "ask_tickets", question="Phone numbers of contacts")
+    assert not result.is_error
+    data = result.structured_content
+    assert data["status"] == "refused" and data["message"] == "Contact details are not available."
+    assert data["rows"] == [] and data["sql"] is None
+
+
+async def test_ask_tickets_falls_back(client, fake_model):
+    model = fake_model({"primary-model": api_error(503), "fallback-model": sql_reply("SELECT 1 AS one")})
+    data = (await call(client, "ask_tickets", question="q")).structured_content
+    assert data["model"] == "fallback-model" and data["fallback_used"] is True and data["rows"] == [[1]]
+    assert [m for m, _ in model.calls] == ["primary-model", "fallback-model"]
+
+
+async def test_ask_tickets_both_fail_gives_friendly_text(client, fake_model):
+    fake_model({"primary-model": api_error(503), "fallback-model": api_error(429, "RESOURCE_EXHAUSTED")})
+    result = await call(client, "ask_tickets", question="q")
+    text = result.content[0].text
+    assert result.is_error is True and FRIENDLY_MESSAGE in text
+    assert "503" not in text and "429" not in text and "{" not in text
+
+
+async def test_ask_tickets_non_transient_error_is_not_hidden(client, fake_model):
+    model = fake_model({"primary-model": api_error(400, "INVALID_ARGUMENT"), "fallback-model": sql_reply("SELECT 1")})
+    result = await call(client, "ask_tickets", question="q")
+    assert result.is_error is True and FRIENDLY_MESSAGE not in result.content[0].text
+    assert [m for m, _ in model.calls] == ["primary-model"]
+
+
+async def test_ask_tickets_invalid_reply(client, fake_model):
+    fake_model({"primary-model": "not json"})
+    result = await call(client, "ask_tickets", question="q")
+    assert result.is_error is True and "invalid_reply" in result.content[0].text
+
+
+async def test_ask_tickets_without_model_name(client, fake_model, monkeypatch):
+    fake_model({})
+    monkeypatch.delenv("TT_MODEL")
+    result = await call(client, "ask_tickets", question="q")
+    assert result.is_error is True and "TT_MODEL is not set" in result.content[0].text
+
+
+# --- .env loading ---------------------------------------------------------------------------
+
+def test_load_env_reads_file_without_overriding(tmp_path, monkeypatch, caplog):
+    env = tmp_path / ".env"
+    env.write_text("TT_MODEL=from-file\nTT_FALLBACK_MODEL=fb-from-file\nGOOGLE_API_KEY=secret-value-123\n")
+    monkeypatch.setattr(server_module, "ENV_FILE", env)
+    monkeypatch.setenv("TT_FALLBACK_MODEL", "already-set")
+    with caplog.at_level("DEBUG"):
+        server_module.load_env()
+    import os
+    assert os.environ["TT_MODEL"] == "from-file"
+    assert os.environ["TT_FALLBACK_MODEL"] == "already-set"
+    assert "secret-value-123" not in caplog.text and "from-file" not in caplog.text
+
+
+def test_load_env_without_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(server_module, "ENV_FILE", tmp_path / "nope.env")
+    server_module.load_env()  # no error

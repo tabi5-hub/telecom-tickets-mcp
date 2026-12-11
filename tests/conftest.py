@@ -19,7 +19,8 @@ def db_file(tmp_path_factory):
 @pytest.fixture(autouse=True)
 def _use_temp_db(db_file, monkeypatch):
     monkeypatch.setenv("TT_DB_PATH", str(db_file))
-    for name in ("TT_MAX_ROWS", "TT_QUERY_TIMEOUT_S"):
+    for name in ("TT_MAX_ROWS", "TT_QUERY_TIMEOUT_S", "TT_MODEL", "TT_FALLBACK_MODEL", "TT_MAX_RPM",
+                 "GOOGLE_API_KEY", "GEMINI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
 
 

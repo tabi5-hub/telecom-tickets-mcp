@@ -110,3 +110,13 @@ ALLOWED_TABLES: dict[str, Table] = {
 }
 
 ALLOWED_NAMES = frozenset(ALLOWED_TABLES)
+
+AS_OF = "2026-12-10 09:00:00"  # the data set's fixed "now" (seed.AS_OF)
+
+DATE_HINTS = [
+    "Timestamps are text 'YYYY-MM-DD HH:MM:SS' in UTC; dates are 'YYYY-MM-DD'.",
+    "Durations in hours: (julianday(b) - julianday(a)) * 24.",
+    "Filter by month: strftime('%Y-%m', opened_at) = '2026-03'.",
+    "Open and in-progress tickets have resolved_at NULL; AVG over resolved_at skips them.",
+    f"'Now' for this dataset is {AS_OF}; do not use date('now').",
+]
