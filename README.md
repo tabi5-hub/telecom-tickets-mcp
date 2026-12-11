@@ -171,6 +171,10 @@ Tracing never writes to stdout, which carries the MCP stream.
 
 ![ADK agent and the injection ticket](docs/adk-web-injection.png)
 
+**Langfuse**: one `ask_tickets` call. My `tool.ask_tickets` span sits inside the MCP SDK's own span and records the generated SQL, the model that answered and whether the fallback was used. Row contents are never sent.
+
+![Langfuse trace of one ask_tickets call](docs/langfuse-trace.png)
+
 ## Tests
 
 419 offline tests (`uv run pytest`): no network, no model, no keys. A pre-commit hook
